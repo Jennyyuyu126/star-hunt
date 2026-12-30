@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>香腸大接力 Sausage Catch</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Noto Sans TC", sans-serif; background:#fff7ed; color:#431407; display:grid; place-items:center; min-height:100vh; padding:16px; }
+  main { width:min(520px,100%); }
+  h1 { margin:0 0 4px; font-size:32px; }
+  p { margin:0 0 14px; color:#7c2d12; line-height:1.6; }
+  .hud { display:flex; gap:10px; margin-bottom:10px; }
+  .card { flex:1; background:white; border:2px solid #fed7aa; border-radius:16px; padding:10px 12px; text-align:center; }
+  .card b { display:block; font-size:24px; }
+  canvas { width:100%; aspect-ratio: 4 / 5; display:block; background:linear-gradient(#ffedd5,#fff7ed); border:3px solid #fb923c; border-radius:20px; touch-action:none; cursor:pointer; }
+  button { width:100%; margin-top:12px; border:0; border-radius:999px; padding:14px 18px; font-size:18px; font-weight:700; background:#ea580c; color:white; cursor:pointer; }
+  button:active { transform:scale(.98); }
+  small { display:block; text-align:center; margin-top:10px; color:#9a3412; }
+</style>
+</head>
+<body>
+<main>
+  <h1>🌭 香腸大接力</h1>
+  <p>移動盤子接住掉下來的香腸，避開辣椒！60 秒內你能得幾分？</p>
+  <div class="hud">
+    <div class="card">分數<b id="score">0</b></div>
+    <div class="card">時間<b id="time">60</b></div>
+    <div class="card">最高分<b id="best">0</b></div>
+  </div>
+  <canvas id="game" width="480" height="600" aria-label="香腸大接力遊戲畫面"></canvas>
+  <button id="start">開始遊戲</button>
+  <small>操作：滑鼠移動、手指拖曳，或使用 ← → 方向鍵</small>
+</main>
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const scoreEl = document.getElementById('score');
+const timeEl = document.getElementById('time');
+const bestEl = document.getElementById('best');
+const startBtn = document.getElementById('start');
+
+let score = 0, timeLeft = 60, playing = false, last = 0, spawnTimer = 0;
+let best = Number(localStorage.getItem('sausage-catch-best') || 0);
+bestEl.textContent = best;
+
+const plate = { x: 240, y: 545, w: 110, h: 22 };
+let items = [];
+const keys = new Set();
+
+function reset() {
+  score = 0; timeLeft = 60; items = []; spawnTimer = 0;
+  plate.x = canvas.width / 2;
+  updateHud();
+}
+function updateHud() {
+  scoreEl.textContent = score;
+  timeEl.textContent = Math.ceil(timeLeft);
+  bestEl.textContent = best;
+}
+function spawn() {
+  const isChili = Math.random() < 0.22;
+  items.push({
+    x: 30 + Math.random() * (canvas.width - 60),
+    y: -30,
+    vy: 170 + Math.random() * 130 + (60 - timeLeft) * 2.2,
+    emoji: isChili ? '🌶️' : '🌭',
+    points: isChili ? -5 : 10,
+    size: isChili ? 34 : 40
+  });
+}
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  // plate
+  ctx.font = '54px serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('🍽️', plate.x, plate.y);
+  for (const item of items) {
+    ctx.font = item.size + 'px serif';
+    ctx.fillText(item.emoji, item.x, item.y);
+  }
+  if (!playing) {
+    ctx.fillStyle = 'rgba(67,20,7,.72)';
+    ctx.font = 'bold 28px system-ui, sans-serif';
+    ctx.fillText(score > 0 || timeLeft <= 0 ? `遊戲結束：${score} 分` : '準備好了嗎？', canvas.width/2, canvas.height/2);
+  }
+}
+function tick(ts) {
+  if (!playing) { draw(); return; }
+  const dt = Math.min((ts - last) / 1000, 0.033);
+  last = ts;
+  timeLeft -= dt;
+  spawnTimer -= dt;
+  if (spawnTimer <= 0) { spawn(); spawnTimer = Math.max(0.35, 0.85 - (60 - timeLeft) * 0.008); }
+
+  if (keys.has('ArrowLeft')) plate.x -= 420 * dt;
+  if (keys.has('ArrowRight')) plate.x += 420 * dt;
+  plate.x = Math.max(plate.w/2, Math.min(canvas.width - plate.w/2, plate.x));
+
+  items = items.filter(item => {
+    item.y += item.vy * dt;
+    const caught = Math.abs(item.x - plate.x) < plate.w/2 && Math.abs(item.y - plate.y) < 34;
+    if (caught) {
+      score = Math.max(0, score + item.points);
+      updateHud();
+      return false;
+    }
+    return item.y < canvas.height + 40;
+  });
+
+  if (timeLeft <= 0) {
+    timeLeft = 0; playing = false;
+    best = Math.max(best, score);
+    localStorage.setItem('sausage-catch-best', best);
+    startBtn.textContent = '再玩一次';
+  }
+  updateHud();
+  draw();
+  if (playing) requestAnimationFrame(tick);
+}
+function moveTo(clientX) {
+  const rect = canvas.getBoundingClientRect();
+  plate.x = (clientX - rect.left) / rect.width * canvas.width;
+}
+canvas.addEventListener('pointermove', e => moveTo(e.clientX));
+canvas.addEventListener('pointerdown', e => moveTo(e.clientX));
+addEventListener('keydown', e => keys.add(e.key));
+addEventListener('keyup', e => keys.delete(e.key));
+startBtn.addEventListener('click', () => {
+  reset(); playing = true; last = performance.now();
+  startBtn.textContent = '遊戲進行中…';
+  requestAnimationFrame(tick);
+});
+reset(); draw();
+</script>
+</body>
+</html>
